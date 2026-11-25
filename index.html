@@ -20,7 +20,7 @@
 // + query กันแคช) แล้วเทียบเลขเวอร์ชัน ถ้าไม่ตรงกับที่กำลังรันอยู่ ให้รีโหลด
 // หน้าใหม่ทันทีแบบ hard-reload — แก้ปัญหาไอโฟน/หน้าจอโฮมค้างเวอร์ชันเก่า
 // โดยไม่ต้องให้ผู้ใช้ไปเคลียร์แคชเอง
-var APP_VERSION = 'v73'; // global (single source of truth — also read by applyAppName() later)
+var APP_VERSION = 'v74'; // global (single source of truth — also read by applyAppName() later)
 (function(){
   try{
     var url = location.pathname + (location.pathname.indexOf('?')>-1?'&':'?') + '_v=' + Date.now();
@@ -677,7 +677,8 @@ body[data-theme="light"] h2 span#appTitleText, body[data-theme="light"] h2{ text
   <!-- Metric Cards -->
   <div class="mg" id="ovM"></div>
 
-  <!-- PORTFOLIO INTELLIGENCE v66 -->
+  <div id="ovFundGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-bottom:1rem"></div>
+  <!-- PORTFOLIO INTELLIGENCE v66 (moved below fund grid in v74) -->
   <div class="card" id="portfolioIntelligenceCard">
     <div class="sec-title"><i class="ti ti-brain"></i> Portfolio Intelligence</div>
     <div class="hint" style="margin-bottom:10px">สรุปสุขภาพพอร์ต ความเสี่ยง เป้าหมาย และคำแนะนำสำหรับเงิน DCA เดือนถัดไป</div>
@@ -698,7 +699,6 @@ body[data-theme="light"] h2 span#appTitleText, body[data-theme="light"] h2{ text
     </div>
     <div id="piGoal"></div>
   </div>
-  <div id="ovFundGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-bottom:1rem"></div>
   <!-- Charts -->
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:2px;flex-wrap:wrap;gap:6px">
@@ -1479,6 +1479,13 @@ body[data-theme="light"] h2 span#appTitleText, body[data-theme="light"] h2{ text
 </div>
 
 <!-- Add AMC Modal -->
+<div class="modal-bg" id="ovBreakdownModal" style="display:none" onclick="if(event.target===this)closeOvBreakdown()">
+  <div class="modal-box" style="max-width:520px;max-height:88vh;overflow-y:auto;-webkit-overflow-scrolling:touch">
+    <div class="modal-title" id="ovBDTitle"></div>
+    <div id="ovBDBody"></div>
+    <div class="modal-actions"><button class="pill" style="border-radius:var(--radius-sm);padding:5px 14px;font-size:11px" onclick="closeOvBreakdown()">ปิด</button></div>
+  </div>
+</div>
 <div class="modal-bg" id="addAMCModal" style="display:none" onclick="if(event.target===this)closeAddAMCModal()">
   <div class="modal-box" style="max-width:360px">
     <div class="modal-title"><i class="ti ti-building-bank"></i> เพิ่ม AMC ใหม่</div>
@@ -2498,14 +2505,15 @@ function renderOverview(){
     if (netUnits > 0 && totalBuyAmt > 0) avgCostPerUnit = totalBuyAmt / netUnits;
   }
 
+  window._ovBD={showF:showF.slice(),latestNAV:latestNAV,label:labelPrefix,totalInv:totalInv,totalCurVal:totalCurVal};
   document.getElementById('ovM').innerHTML=`
-    <div class="m"><div class="ml">เงินลงทุน ${labelPrefix}</div>
+    <div class="m clk" onclick="openOvBreakdown('inv')" title="แตะเพื่อดูรายกองทุน"><div class="ml">เงินลงทุน ${labelPrefix} <i class="ti ti-list-details" style="font-size:11px;opacity:.6"></i></div>
       <div class="mv">฿${fmtMoney(totalInv)}</div>
       <div class="ms" style="color:var(--t2)">${showF.length} กองทุน${totalA>0?' · '+pctOfPort+'% ของพอร์ต':''}</div></div>
-    <div class="m"><div class="ml">มูลค่าปัจจุบัน ${labelPrefix}</div>
+    <div class="m clk" onclick="openOvBreakdown('val')" title="แตะเพื่อดูรายกองทุน"><div class="ml">มูลค่าปัจจุบัน ${labelPrefix} <i class="ti ti-list-details" style="font-size:11px;opacity:.6"></i></div>
       <div class="mv">฿${totalCurVal>0?fmtMoney(totalCurVal):'-'}</div>
       <div class="ms ${totalCurVal-totalInv>=0?'pos':'neg'}">${totalInv>0?((totalCurVal-totalInv)/totalInv*100>=0?'+':'')+((totalCurVal-totalInv)/totalInv*100).toFixed(2)+'%':'-'} กำไร/ขาดทุน</div></div>
-    <div class="m"><div class="ml">ผลตอบแทน (กำไร/ขาดทุน) ${labelPrefix}</div>
+    <div class="m clk" onclick="openOvBreakdown('pl')" title="แตะเพื่อดูรายกองทุน"><div class="ml">ผลตอบแทน (กำไร/ขาดทุน) ${labelPrefix} <i class="ti ti-list-details" style="font-size:11px;opacity:.6"></i></div>
       <div class="mv ${plBaht!=null?(plBaht>=0?'pos':'neg'):''}" style="font-size:15px">${plBaht!=null?plSign+'฿'+plBaht.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'-'}</div>
       <div class="ms ${plBaht!=null?(plBaht>=0?'pos':'neg'):''}">${totalInv>0&&plBaht!=null?plSign+(plBaht/totalInv*100).toFixed(2)+'%':'-'} ผลตอบแทนรวม (ROI)</div></div>
     ${singleFund?`<div class="m"><div class="ml">ราคา NAV ต่อหน่วย (${latestNAV[selFund+'_d']||lastRow.d})</div>
@@ -5718,6 +5726,49 @@ function checkNAVStatus() {
 `;
 
 // Fill the code element when modal opens
+// ===== v74: รายละเอียดรายกองทุนของการ์ดสรุป (เงินลงทุน / มูลค่าปัจจุบัน / ผลตอบแทน) =====
+function closeOvBreakdown(){var m=document.getElementById('ovBreakdownModal');if(m)m.style.display='none';}
+function openOvBreakdown(kind){
+  try{
+    var D=window._ovBD;if(!D||!D.showF)return;
+    var rows=D.showF.map(function(f){
+      var n=D.latestNAV[f],u=UNITS[f]||0,inv=ALLOC[f]||0;
+      var cur=(n!=null&&u>0)?n*u:(n!=null?0:null);
+      return {f:f,inv:inv,cur:cur,pl:cur!=null&&cur>0?cur-inv:null};
+    });
+    var key=kind==='inv'?'inv':kind==='val'?'cur':'pl';
+    var title=kind==='inv'?'เงินลงทุน':kind==='val'?'มูลค่าปัจจุบัน':'ผลตอบแทน (กำไร/ขาดทุน)';
+    rows.sort(function(a,b){return (b[key]==null?-Infinity:b[key])-(a[key]==null?-Infinity:a[key]);});
+    var tot=kind==='inv'?D.totalInv:kind==='val'?D.totalCurVal:(D.totalCurVal>0?D.totalCurVal-D.totalInv:null);
+    var absTot=rows.reduce(function(s,r){return s+(r[key]!=null?Math.abs(r[key]):0);},0);
+    var money=function(v,sign){return v==null?'-':(sign&&v>=0?'+':'')+(sign&&v<0?'-':'')+'฿'+fmtMoney(Math.abs(v));};
+    var body='<div style="font-size:10px;color:var(--t2);margin-bottom:8px">'+D.label+' · '+rows.length+' กองทุน</div>';
+    var missing=[];
+    body+=rows.map(function(r){
+      var v=r[key];
+      if(v==null&&kind!=='inv')missing.push(FN[r.f]||r.f);
+      var pct=v!=null&&absTot>0?Math.abs(v)/absTot*100:0;
+      var cls=kind==='pl'&&v!=null?(v>=0?'pos':'neg'):'';
+      var sub='';
+      if(kind==='pl'&&v!=null&&r.inv>0)sub=(v>=0?'+':'')+(v/r.inv*100).toFixed(2)+'%';
+      else if(kind==='val'&&r.cur!=null&&r.inv>0)sub=((r.cur-r.inv)/r.inv*100>=0?'+':'')+((r.cur-r.inv)/r.inv*100).toFixed(2)+'% vs ทุน';
+      else if(kind==='inv'&&D.totalInv>0)sub=(r.inv/D.totalInv*100).toFixed(1)+'%';
+      var col=PAL[FUNDS.indexOf(r.f)%PAL.length];
+      return '<div style="padding:7px 0;border-bottom:0.5px solid var(--border2)">'
+        +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">'
+        +'<div style="font-size:11.5px;color:var(--t1)">'+(FN[r.f]||r.f)+' <span class="bdg '+amcBadgeClass(AMC[r.f])+'" style="font-size:9px;padding:1px 5px">'+(AMC[r.f]||'')+'</span></div>'
+        +'<div class="'+cls+'" style="font-size:12px;font-family:var(--f-mono);white-space:nowrap">'+money(v,kind==='pl')+'</div></div>'
+        +'<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:3px">'
+        +'<div style="flex:1;height:4px;border-radius:2px;background:var(--border2);overflow:hidden"><div style="width:'+pct.toFixed(1)+'%;height:100%;background:'+col+'"></div></div>'
+        +'<div class="'+cls+'" style="font-size:10px;color:var(--t2);min-width:80px;text-align:right">'+sub+'</div></div></div>';
+    }).join('');
+    body+='<div style="display:flex;justify-content:space-between;padding:9px 0 2px;font-weight:700;font-size:12.5px"><span>รวม</span><span class="'+(kind==='pl'&&tot!=null?(tot>=0?'pos':'neg'):'')+'" style="font-family:var(--f-mono)">'+money(tot,kind==='pl')+'</span></div>';
+    if(missing.length)body+='<div class="hint" style="margin-top:6px">ยังไม่มีข้อมูล NAV: '+missing.join(', ')+'</div>';
+    document.getElementById('ovBDTitle').innerHTML='<i class="ti ti-list-details"></i> '+title+' — แยกรายกองทุน';
+    document.getElementById('ovBDBody').innerHTML=body;
+    document.getElementById('ovBreakdownModal').style.display='flex';
+  }catch(err){console.error('openOvBreakdown',err);}
+}
 function openSyncSettings(){
   document.getElementById('gsCode').textContent = APPS_SCRIPT_CODE;
   const cfg = getGSConfig();
