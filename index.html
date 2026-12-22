@@ -20,7 +20,7 @@
 // + query กันแคช) แล้วเทียบเลขเวอร์ชัน ถ้าไม่ตรงกับที่กำลังรันอยู่ ให้รีโหลด
 // หน้าใหม่ทันทีแบบ hard-reload — แก้ปัญหาไอโฟน/หน้าจอโฮมค้างเวอร์ชันเก่า
 // โดยไม่ต้องให้ผู้ใช้ไปเคลียร์แคชเอง
-var APP_VERSION = 'v74'; // global (single source of truth — also read by applyAppName() later)
+var APP_VERSION = 'v75'; // global (single source of truth — also read by applyAppName() later)
 (function(){
   try{
     var url = location.pathname + (location.pathname.indexOf('?')>-1?'&':'?') + '_v=' + Date.now();
@@ -678,6 +678,7 @@ body[data-theme="light"] h2 span#appTitleText, body[data-theme="light"] h2{ text
   <div class="mg" id="ovM"></div>
 
   <div id="ovFundGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-bottom:1rem"></div>
+  <div id="idxCards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px;margin-bottom:1rem"></div>
   <!-- PORTFOLIO INTELLIGENCE v66 (moved below fund grid in v74) -->
   <div class="card" id="portfolioIntelligenceCard">
     <div class="sec-title"><i class="ti ti-brain"></i> Portfolio Intelligence</div>
@@ -2426,6 +2427,74 @@ function sparklineSVG(fund,color){
   const path=pts.map((v,i)=>`${(i*step).toFixed(1)},${(h-((v-min)/range)*h).toFixed(1)}`).join(' ');
   return`<svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="display:block;margin-top:3px;opacity:.85"><polyline points="${path}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
+// ===== INDEX CARDS v75: S&P500 / NASDAQ-100 (ค่าประมาณจาก ETF SPY/QQQ) =====
+// anchor = ค่าปิดดัชนีจริง ณ วันอ้างอิง ใช้แปลงราคา ETF เป็นจุดดัชนี
+const IDX=[
+ {id:'spx',sym:'SPY',name:'S&P 500',d:'2026-12-11',v:7066.17,funds:['SCBS&P500E','K-US-500X','TLUS500-UH-X','SCBS&P500OLD']},
+ {id:'ndx',sym:'QQQ',name:'NASDAQ-100',d:'2026-12-18',v:27826.76,funds:['SCBNDQE','TLUSNDQ-UH-X']}
+];
+let idxBusy=false,idxErr='';
+function idxCache(){try{return JSON.parse(localStorage.getItem('idx_cache_v1'))||{};}catch(e){return{};}}
+async function loadIdx(){
+  const key=localStorage.getItem('av_api_key_v1'),c=idxCache(),today=new Date().toISOString().slice(0,10);
+  if(idxBusy||!key||c.day===today||c.tried===today)return;
+  idxBusy=true;idxErr='';
+  try{
+    for(const x of IDX){
+      const map={};
+      for(const fn of ['TIME_SERIES_WEEKLY','TIME_SERIES_DAILY']){
+        const j=await (await fetch(`https://www.alphavantage.co/query?function=${fn}&symbol=${x.sym}&apikey=${encodeURIComponent(key)}`)).json();
+        const k=Object.keys(j).find(k=>k.includes('Time Series'));
+        if(!k)throw new Error(j.Note||j.Information||j['Error Message']||'ไม่มีข้อมูล');
+        Object.entries(j[k]).forEach(([d,o])=>{if(d>='2026-03-01')map[d]=+o['4. close'];});
+        await new Promise(r=>setTimeout(r,1500));
+      }
+      c[x.sym]=map;
+    }
+    c.day=today;
+  }catch(e){idxErr=e.message;}
+  // ลองวันละครั้ง กันโควตา 25 ครั้ง/วันหมด
+  c.tried=today;
+  try{localStorage.setItem('idx_cache_v1',JSON.stringify(c));}catch(e){}
+  idxBusy=false;renderIdxCards();
+}
+function retryIdx(){const c=idxCache();delete c.tried;delete c.day;try{localStorage.setItem('idx_cache_v1',JSON.stringify(c));}catch(e){}idxErr='';loadIdx();renderIdxCards();}
+function renderIdxCards(){
+  const box=document.getElementById('idxCards');if(!box)return;
+  const c=idxCache(),all=getAllNAV(),num=v=>v.toLocaleString(undefined,{maximumFractionDigits:0}),pct=v=>(v>=0?'+':'')+v.toFixed(2)+'%';
+  box.innerHTML=IDX.map(x=>`<div class="m" id="idx_${x.id}"></div>`).join('');
+  IDX.forEach(x=>{
+    const el=document.getElementById('idx_'+x.id),map=c[x.sym];
+    const dates=map?Object.keys(map).sort():[];
+    const onOrBefore=d=>{let r=null;for(const k of dates){if(k>d)break;r=k;}return r;};
+    const a=onOrBefore(x.d);
+    if(!a){
+      el.innerHTML=`<div class="ml">${x.name}</div><div class="ms">${idxBusy?'กำลังโหลด…':!localStorage.getItem('av_api_key_v1')?'ใส่ Alpha Vantage API Key ที่ แท็บวิเคราะห์ → Benchmark ก่อน':(idxErr||'ยังไม่มีข้อมูล')} <button class="ab" onclick="retryIdx()">โหลดใหม่</button></div>`;
+      return;
+    }
+    const k=x.v/map[a],val=d=>map[d]*k,lastD=dates[dates.length-1],now=val(lastD);
+    let cost=0,unitsAtIdx=0;const rows=[];
+    x.funds.forEach(f=>{
+      const fc=fifoCostBasis(f);if(!(fc.remUnits>0&&fc.avgCpu))return;
+      let r=null;for(let i=all.length-1;i>=0;i--)if(all[i][f]!=null){r=all[i];break;}
+      const d=r&&onOrBefore(r.d);if(!d)return;
+      const be=val(d)*fc.avgCpu/r[f];
+      cost+=fc.remUnits*fc.avgCpu;unitsAtIdx+=fc.remUnits*r[f]/val(d);
+      rows.push(`<div class="ms" style="display:flex;justify-content:space-between;gap:6px"><span>${FN[f]||f} <span style="color:var(--t2)">(NAV ${r.d})</span></span><span class="${now>=be?'pos':'neg'}">${num(be)} จุด</span></div>`);
+    });
+    const be=unitsAtIdx>0?cost/unitsAtIdx:null;
+    el.innerHTML=`<div class="ml">${x.name} <span style="color:var(--t2)">≈ จาก ${x.sym} · ${lastD}</span></div>
+      <div class="mv">${num(now)} จุด</div>
+      ${be?`<div class="ms ${now>=be?'pos':'neg'}">จุดคุ้มทุนรวม ${num(be)} จุด — ${now>=be?'ลงได้อีก '+pct((be/now-1)*100)+' ก่อนติดลบ':'ต้องขึ้นอีก '+pct((be/now-1)*100)}</div>`:'<div class="ms">ไม่มีหน่วยถืออยู่</div>'}
+      <div style="height:170px;margin:6px 0"><canvas></canvas></div>${rows.join('')}
+      <div class="ms" style="color:var(--t2);font-size:9px">สมมติกองทุนขยับตามดัชนี 1:1 และค่าเงินคงที่ ${idxErr?'· อัปเดตไม่สำเร็จ ใช้ข้อมูลเดิม':''}</div>`;
+    const shown=dates.filter(d=>d>='2026-03-18'),tc=themeAccentColors(),id='idx_'+x.id;
+    if(CC[id])CC[id].destroy();
+    const ds=[{label:x.name,data:shown.map(val),borderColor:tc.pos,borderWidth:1.5,pointRadius:0}];
+    if(be)ds.push({label:'คุ้มทุน',data:shown.map(()=>be),borderColor:tc.neg,borderDash:[5,4],borderWidth:1,pointRadius:0});
+    CC[id]=new Chart(el.querySelector('canvas'),{type:'line',data:{labels:shown,datasets:ds},options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},scales:{x:{ticks:{maxTicksLimit:6}}}}});
+  });
+}
 function renderOverview(){
   buildFundPills();buildAMCPills();
   renderDepositOverview();
@@ -2564,6 +2633,7 @@ function renderOverview(){
     fundGrid.style.display='none';
     fundGrid.innerHTML='';
   }
+  renderIdxCards();loadIdx();
   if(isAMCMode){
     // Stacked bar: x=AMC, each fund is a segment
     const amcList=selAMC==='ALL'?getAMCList():[selAMC];
